@@ -1,0 +1,1 @@
+Der Kühlraum wird über Kühldecken versorgt. Die Verdichterstation arbeitet mit NH3. Die Kältemittelleitung ist 40 m lang. Die Lagertemperatur beträgt -20 °C. Zusätzlich ist eine Wärmepumpe zur Wärmerückgewinnung vorgesehen.

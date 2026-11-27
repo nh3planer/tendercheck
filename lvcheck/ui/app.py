@@ -1,0 +1,336 @@
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from pathlib import Path
+
+from .. import spellcheck
+from ..config import COLORS, LOGO_FILE, load_settings, save_settings
+from ..lv_io import speichere_lv
+from ..pdf_export import export_pdf
+from ..pruefung import auto_korrektur, pruefe_ordner
+from ..models import PruefErgebnis
+
+STATUS_TAG = {
+    "OK": "ok",
+    "ABWEICHUNG": "abweichung",
+    "FEHLT": "fehlt",
+    "ZUSAETZLICH": "zusaetzlich",
+}
+
+
+class PositionDialog(tk.Toplevel):
+    """Interaktiver Editor für eine einzelne LV-Position."""
+
+    def __init__(self, parent, pp):
+        super().__init__(parent)
+        self.pp = pp
+        pos = pp.projekt or pp.standard
+        self.pos = pos
+        self.result = {"geloescht": False, "geaendert": False}
+        self.title(f"Position {pp.pos_nr}")
+        self.configure(bg=COLORS["bg"])
+        self.geometry("820x640")
+        self.transient(parent)
+        self.grab_set()
+        self._build()
+
+    def _build(self):
+        c = COLORS
+        head = tk.Frame(self, bg=c["primary"])
+        head.pack(fill="x")
+        status_text = self.pp.status_label() + (" · bearbeitet" if self.pp.bearbeitet else "")
+        tk.Label(head, text=f"Position {self.pp.pos_nr}", bg=c["primary"], fg="white",
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=14, pady=8)
+        tk.Label(head, text=status_text, bg=c["primary"], fg=c["accent"],
+                 font=("Segoe UI", 10)).pack(anchor="w", padx=14, pady=(0, 8))
+
+        body = tk.Frame(self, bg=c["card"])
+        body.pack(fill="both", expand=True, padx=14, pady=10)
+
+        self.felder = {}
+        for feld, label in (("kurztext", "Kurztext"), ("langtext", "Langtext"),
+                            ("menge", "Menge"), ("einheit", "Einheit"), ("ep", "Einzelpreis")):
+            row = tk.Frame(body, bg=c["card"])
+            row.pack(fill="x", pady=3)
+            tk.Label(row, text=label, width=12, anchor="w", bg=c["card"],
+                     fg=c["muted"], font=("Segoe UI", 10)).pack(side="left")
+            entry = tk.Entry(row, font=("Segoe UI", 10), relief="solid", bd=1)
+            entry.insert(0, getattr(self.pos, feld))
+            entry.pack(side="left", fill="x", expand=True, ipady=3)
+            self.felder[feld] = entry
+            if self.pp.standard is not None:
+                std_val = getattr(self.pp.standard, feld)
+                prj_val = getattr(self.pp.projekt, feld) if self.pp.projekt else ""
+                if std_val != prj_val:
+                    tk.Label(row, text=f"Standard: {std_val}", bg=c["warning_soft"],
+                             fg=c["primary"], font=("Segoe UI", 9, "italic")).pack(side="left", padx=6)
+
+        bef = tk.Frame(body, bg=c["card"])
+        bef.pack(fill="both", expand=True, pady=(8, 0))
+        tk.Label(bef, text="Befunde", bg=c["card"], fg=c["primary"],
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        self.befunde_box = tk.Text(bef, height=9, wrap="word", font=("Segoe UI", 10),
+                                   bg=c["accent_soft"], fg=c["primary"], relief="flat")
+        self.befunde_box.pack(fill="both", expand=True, pady=4)
+        self._render_befunde()
+
+        btns = tk.Frame(self, bg=c["bg"])
+        btns.pack(fill="x", padx=14, pady=(0, 12))
+
+        def styled(text, bg, cmd):
+            b = tk.Button(btns, text=text, bg=bg, fg="white" if bg not in (c["card"],) else c["primary"],
+                          relief="flat", font=("Segoe UI", 10, "bold"), padx=14, pady=6, cursor="hand2",
+                          command=cmd)
+            b.pack(side="left", padx=4)
+            return b
+
+        styled("Rechtschreibung korrigieren", c["info"], self._spell)
+        styled("Standard übernehmen", c["sidebar_hover"], self._standard)
+        styled("Löschen", c["danger"], self._delete)
+        styled("Übernehmen", c["success"], self._ok)
+        styled("Abbrechen", c["muted"], self.destroy)
+
+    def _render_befunde(self):
+        c = COLORS
+        self.befunde_box.configure(state="normal")
+        self.befunde_box.delete("1.0", "end")
+        for a in self.pp.abweichungen:
+            self.befunde_box.insert("end", f"Abweichung {a.feld}: Standard „{a.standard}“ → Projekt „{a.projekt}“\n")
+        for wort, vorschlaege in self.pp.rechtschreib_fehler:
+            self.befunde_box.insert("end", f"Rechtschreibung: „{wort}“ → {', '.join(vorschlaege) or 'kein Vorschlag'}\n")
+        for b in self.pp.plausibilitaet:
+            self.befunde_box.insert("end", f"Plausibilität: {b.text}\n")
+        if not self.pp.hat_befunde():
+            self.befunde_box.insert("end", "Keine Befunde.")
+        self.befunde_box.tag_config("none", foreground=c["muted"])
+        self.befunde_box.configure(state="disabled")
+
+    def _spell(self):
+        for feld in ("kurztext", "langtext"):
+            entry = self.felder[feld]
+            neu, _ = spellcheck.korrigiere_text(entry.get())
+            entry.delete(0, "end")
+            entry.insert(0, neu)
+
+    def _standard(self):
+        if self.pp.standard is None:
+            messagebox.showinfo("Kein Standard", "Für diese Position gibt es keinen Standard-Eintrag.", parent=self)
+            return
+        for feld, entry in self.felder.items():
+            entry.delete(0, "end")
+            entry.insert(0, getattr(self.pp.standard, feld))
+
+    def _delete(self):
+        self.result["geloescht"] = True
+        self.result["geaendert"] = True
+        self.destroy()
+
+    def _ok(self):
+        for feld, entry in self.felder.items():
+            setattr(self.pos, feld, entry.get().strip())
+        self.result["geloescht"] = self.pos.geloescht
+        self.result["geaendert"] = True
+        self.pp.bearbeitet = True
+        self.pp.rechtschreib_fehler = spellcheck.pruefe_text(self.pos.text())
+        self.destroy()
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("TenderCheck – LV-Prüfung · Eckert & Partner")
+        self.geometry("1280x800")
+        self.configure(bg=COLORS["bg"])
+        self.ergebnis = None
+        self.ordner = None
+        self._settings = load_settings()
+        self._build()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _build(self):
+        c = COLORS
+        header = tk.Frame(self, bg=c["bg_gradient_start"])
+        header.pack(fill="x")
+        inner = tk.Frame(header, bg=c["bg_gradient_start"])
+        inner.pack(fill="x", padx=18, pady=10)
+        if LOGO_FILE.exists():
+            try:
+                logo = tk.PhotoImage(file=str(LOGO_FILE))
+                logo = logo.subsample(logo.width() // 90 + 1)
+                lbl = tk.Label(inner, image=logo, bg=c["bg_gradient_start"])
+                lbl.image = logo
+                lbl.pack(side="left", padx=(0, 16))
+            except tk.TclError:
+                pass
+        tk.Label(inner, text="TenderCheck", bg=c["bg_gradient_start"], fg=c["primary"],
+                  font=("Segoe UI", 20, "bold")).pack(side="left")
+        tk.Label(inner, text="LV-Vergleich · Rechtschreibung · Plausibilität",
+                  bg=c["bg_gradient_start"], fg=c["muted"], font=("Segoe UI", 10)).pack(side="left", padx=12)
+
+        toolbar = tk.Frame(self, bg=c["sidebar"])
+        toolbar.pack(fill="x")
+        def btn(text, bg, cmd, fg="white"):
+            b = tk.Button(toolbar, text=text, bg=bg, fg=fg, relief="flat",
+                          font=("Segoe UI", 10, "bold"), padx=16, pady=8, cursor="hand2", command=cmd)
+            b.pack(side="left", padx=6, pady=8)
+            return b
+        btn("Projektordner wählen…", c["primary"], self._waehle_ordner)
+        btn("Prüfen", c["success"], self._pruefen)
+        btn("Rechtschreibung automatisch korrigieren", c["info"], self._auto_spell)
+        btn("LV speichern", c["accent"], self._speichern)
+        btn("Als PDF exportieren…", c["warning"], self._pdf, fg=c["primary"])
+        self.status_var = tk.StringVar(value="Bitte Projektordner wählen")
+        tk.Label(toolbar, textvariable=self.status_var, bg=c["sidebar"], fg=c["muted"],
+                 font=("Segoe UI", 10)).pack(side="right", padx=12)
+
+        filterbar = tk.Frame(self, bg=c["card"])
+        filterbar.pack(fill="x", padx=12, pady=(10, 0))
+        self.nur_befunde_var = tk.BooleanVar(value=True)
+        self.nur_befunde_var.trace_add("write", lambda *_: self._refresh_table())
+        ttk.Checkbutton(filterbar, text="Nur Positionen mit Befunden anzeigen",
+                        variable=self.nur_befunde_var).pack(side="left", pady=6)
+        self.legende = tk.Label(filterbar, text="", bg=c["card"], fg=c["muted"], font=("Segoe UI", 9))
+        self.legende.pack(side="right")
+
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure("Treeview", font=("Segoe UI", 10), rowheight=30, background=c["card"])
+        style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"),
+                         background=c["accent_soft"], foreground=c["primary"])
+        style.map("Treeview", background=[("selected", c["accent"])])
+
+        container = tk.Frame(self, bg=c["bg"])
+        container.pack(fill="both", expand=True, padx=12, pady=10)
+        cols = ("pos", "status", "text", "menge", "befunde")
+        self.tree = ttk.Treeview(container, columns=cols, show="headings")
+        for col, text, width in (("pos", "Pos.", 70), ("status", "Status", 150),
+                                 ("text", "Bezeichnung", 560), ("menge", "Menge", 90),
+                                 ("befunde", "Befunde", 240)):
+            self.tree.heading(col, text=text)
+            self.tree.column(col, width=width, anchor="w")
+        vsb = ttk.Scrollbar(container, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=vsb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        vsb.pack(side="right", fill="y")
+        for status, tag in STATUS_TAG.items():
+            fg, bg = {
+                "ok": (c["success"], c["success_soft"]),
+                "abweichung": (c["primary"], c["warning_soft"]),
+                "fehlt": (c["danger"], c["danger_soft"]),
+                "zusaetzlich": (c["primary"], c["info_soft"]),
+            }[tag]
+            self.tree.tag_configure(tag, foreground=fg, background=bg)
+        self.tree.bind("<Double-1>", self._edit_position)
+
+        if self._settings.get("letzter_ordner"):
+            self.ordner = Path(self._settings["letzter_ordner"])
+            self.status_var.set(f"Ordner: {self.ordner}")
+
+    def _waehle_ordner(self):
+        ordner = filedialog.askdirectory(initialdir=self.ordner or Path.home(),
+                                         title="Projektordner mit Standard-LV und Projekt-LV wählen")
+        if ordner:
+            self.ordner = Path(ordner)
+            self._settings["letzter_ordner"] = str(self.ordner)
+            save_settings(self._settings)
+            self.status_var.set(f"Ordner: {self.ordner}")
+            self._pruefen()
+
+    def _pruefen(self):
+        if not self.ordner:
+            self._waehle_ordner()
+            return
+        try:
+            self.ergebnis = pruefe_ordner(self.ordner)
+        except (FileNotFoundError, ValueError) as e:
+            messagebox.showerror("Prüfung nicht möglich", str(e))
+            return
+        self._refresh_table()
+        counts = self.ergebnis.status_counts()
+        self.status_var.set(
+            f"OK: {counts['OK']} · Abweichungen: {counts['ABWEICHUNG']} · "
+            f"Fehlt: {counts['FEHLT']} · Zusätzlich: {counts['ZUSAETZLICH']} · "
+            f"Plausibilität: {len(self.ergebnis.global_befunde)}")
+
+    def _visible(self):
+        if self.ergebnis is None:
+            return []
+        posis = self.ergebnis.positionen
+        if self.nur_befunde_var.get():
+            posis = [p for p in posis if p.hat_befunde()]
+        return [p for p in posis if p.projekt is None or not p.projekt.geloescht]
+
+    def _refresh_table(self):
+        self.tree.delete(*self.tree.get_children())
+        for pp in self._visible():
+            pos = pp.projekt or pp.standard
+            n = (len(pp.abweichungen) + len(pp.rechtschreib_fehler) + len(pp.plausibilitaet))
+            flags = []
+            if pp.abweichungen:
+                flags.append("Abweichung")
+            if pp.rechtschreib_fehler:
+                flags.append("Rechtschreibung")
+            if pp.plausibilitaet:
+                flags.append("Plausibilität")
+            if pp.bearbeitet:
+                flags.append("bearbeitet")
+            self.tree.insert("", "end", tags=(STATUS_TAG[pp.status],), values=(
+                pp.pos_nr, pp.status_label() + (" (gelöscht)" if pos.geloescht else ""),
+                pos.kurztext or pos.langtext[:60], pos.menge, " · ".join(flags) or "—"))
+        self.legende.configure(
+            text=f"{len(self._visible())} Positionen · Doppelklick zum Bearbeiten/Löschen")
+
+    def _edit_position(self, _event):
+        sel = self.tree.selection()
+        if not sel or self.ergebnis is None:
+            return
+        idx = self.tree.index(sel[0])
+        pp = self._visible()[idx]
+        if pp.projekt is None:
+            messagebox.showinfo("Fehlende Position",
+                                "Diese Position fehlt im Projekt-LV und kann dort nicht bearbeitet werden.",
+                                parent=self)
+            return
+        PositionDialog(self, pp)
+        if pp.projekt.geloescht:
+            self.ergebnis.status_counts()
+        self._refresh_table()
+
+    def _auto_spell(self):
+        if self.ergebnis is None:
+            messagebox.showinfo("Kein Ergebnis", "Bitte zuerst prüfen.", parent=self)
+            return
+        n = auto_korrektur(self.ergebnis)
+        self._refresh_table()
+        messagebox.showinfo("Rechtschreibkorrektur",
+                            f"{n} Position(en) automatisch korrigiert.\n"
+                            "Nur eindeutige Vorschläge wurden übernommen.", parent=self)
+
+    def _speichern(self):
+        if self.ergebnis is None:
+            messagebox.showinfo("Kein Ergebnis", "Bitte zuerst prüfen.", parent=self)
+            return
+        posis = [pp.projekt for pp in self.ergebnis.positionen if pp.projekt is not None]
+        ziel = speichere_lv(Path(self.ergebnis.projekt_datei), posis)
+        messagebox.showinfo("Gespeichert", f"Geprüfte LV gespeichert:\n{ziel}", parent=self)
+
+    def _pdf(self):
+        if self.ergebnis is None:
+            messagebox.showinfo("Kein Ergebnis", "Bitte zuerst prüfen.", parent=self)
+            return
+        ziel = Path(self.ergebnis.projekt_datei).with_name("LV_Pruefprotokoll.pdf")
+        ziel = filedialog.asksaveasfilename(
+            defaultextension=".pdf", initialfile=ziel.name, initialdir=str(ziel.parent),
+            filetypes=[("PDF", "*.pdf")])
+        if not ziel:
+            return
+        export_pdf(self.ergebnis, Path(ziel), nur_befunde=self.nur_befunde_var.get())
+        messagebox.showinfo("PDF erstellt", f"Prüfprotokoll gespeichert:\n{ziel}", parent=self)
+
+    def _on_close(self):
+        save_settings(self._settings)
+        self.destroy()
+
+
+def start():
+    app = App()
+    app.mainloop()

@@ -1,0 +1,51 @@
+# TenderCheck – LV-Prüfung für Eckert & Partner
+
+Interaktives Prüfwerkzeug für Leistungsverzeichnisse: vergleicht das Standard-LV mit dem Projekt-LV, korrigiert die Rechtschreibung automatisch, prüft die Plausibilität gegen den technischen Bericht und exportiert das Ergebnis als PDF – im Original-Branding von [kaelteplaner.de](https://www.kaelteplaner.de/).
+
+## Funktionen
+
+- **LV-Vergleich:** Standard-LV ↔ Projekt-LV pro Position (Text, Menge, Einheit, Preis). Kennzeichnung als *OK / Abweichung / Fehlt / Zusätzlich*.
+- **Rechtschreibkorrektur (deutsch):** automatische Korrektur eindeutiger Fehler; Fachbegriffe aus dem Standard-LV gelten als korrekt und werden als Vorschläge genutzt.
+- **Plausibilitätsprüfung:** Abgleich des technischen Berichts (.docx oder .txt) mit den LVs – Fachbegriffe ohne LV-Bezug, LV-Positionen ohne Berichts-Bezug, im Bericht genannte Zahlen ohne LV-Bezug.
+- **Interaktive Bearbeitung:** Doppelklick auf eine Position → Text/Menge/Einheit/Preis bearbeiten, Rechtschreibung korrigieren, Standard wiederherstellen oder Position **löschen**.
+- **Speichern:** korrigiertes LV wird als `*_geprüft.xlsx` gespeichert (gelöschte Positionen werden entfernt).
+- **PDF-Export:** Prüfprotokoll mit allen Markierungen in den E&P-Farben, wahlweise nur mit Befunden oder vollständig.
+
+## Installation (Windows)
+
+1. [Python 3.10+](https://www.python.org/downloads/) installieren („Add python.exe to PATH" aktivieren).
+2. Diesen Ordner herunterladen/zkopieren.
+3. `install_windows.bat` doppelklicken.
+4. Start jederzeit über `start_windows.bat`.
+
+Mac/Linux: `pip install -r requirements.txt`, dann `./start_mac_linux.sh`.
+
+## Projektordner-Struktur
+
+Pro Projekt ein Ordner mit:
+
+```
+MeinProjekt/
+├── Standard-LV.xlsx          (oder eine Datei mit „Standard" im Namen,
+│                               oder Unterordner „Standard-LV/")
+├── Projekt-LV.xlsx            (das zu prüfende LV)
+└── Technischer Bericht.docx   (optional; auch .txt, Name enthält „Bericht"/„Report")
+```
+
+## Bedienung
+
+1. **Projektordner wählen…** – die Prüfung startet automatisch.
+2. Tabelle zeigt alle Positionen mit farbigen Status (Filter „nur Befunde" standardmäßig aktiv).
+3. **Doppelklick** auf eine Position öffnet den Editor: bearbeiten, korrigieren, Standard übernehmen oder löschen.
+4. **Rechtschreibung automatisch korrigieren** übernimmt eindeutige Vorschläge für alle Positionen.
+5. **LV speichern** schreibt `Projekt-LV_geprüft.xlsx` in den Projektordner.
+6. **Als PDF exportieren…** erzeugt das Prüfprotokoll mit Markierungen.
+
+## Entwicklung
+
+```bash
+pip install -r requirements.txt
+python -m pytest tests/
+```
+
+Logo austauschen: `lvcheck/assets/ep_logo.png` durch die gewünschte Datei ersetzen (PNG, transparent, breit ~2000 px).
