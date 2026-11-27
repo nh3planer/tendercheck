@@ -176,13 +176,15 @@ class App(tk.Tk):
             return b
         btn("Projektordner wählen…", c["primary"], self._waehle_ordner)
         btn("Standard-LV wählen…", c["sidebar_hover"], self._waehle_standard)
+        btn("Projekt-LV wählen…", c["sidebar_hover"], self._waehle_projekt)
+        btn("Bericht wählen…", c["sidebar_hover"], self._waehle_bericht)
         btn("Prüfen", c["success"], self._pruefen)
         btn("Rechtschreibung automatisch korrigieren", c["info"], self._auto_spell)
         btn("LV speichern", c["accent"], self._speichern)
         btn("Als PDF exportieren…", c["warning"], self._pdf, fg=c["primary"])
         self.status_var = tk.StringVar(value="Bitte Projektordner wählen")
         tk.Label(toolbar, textvariable=self.status_var, bg=c["sidebar"], fg=c["muted"],
-                 font=("Segoe UI", 10)).pack(side="right", padx=12)
+                 font=("Segoe UI", 9)).pack(side="right", padx=12, fill="x", expand=True)
 
         filterbar = tk.Frame(self, bg=c["card"])
         filterbar.pack(fill="x", padx=12, pady=(10, 0))
@@ -228,6 +230,9 @@ class App(tk.Tk):
             gespeichert = self._settings.get(f"standard::{self.ordner}")
             if gespeichert and Path(gespeichert).exists():
                 self._standard_datei = Path(gespeichert)
+            for was in ("projekt", "bericht"):
+                g = self._settings.get(f"{was}::{self.ordner}")
+                setattr(self, f"_{was}_datei", Path(g) if g and Path(g).exists() else None)
             self.status_var.set(f"Ordner: {self.ordner}")
 
     def _waehle_ordner(self):
@@ -243,15 +248,25 @@ class App(tk.Tk):
             self._pruefen()
 
     def _waehle_standard(self):
+        self._waehle_datei("standard", "Standard-LV-Datei auswählen",
+                           [("Excel", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+
+    def _waehle_projekt(self):
+        self._waehle_datei("projekt", "Projekt-LV-Datei auswählen",
+                           [("Excel", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+
+    def _waehle_bericht(self):
+        self._waehle_datei("bericht", "Technischen Bericht auswählen",
+                           [("Word/Text", "*.docx *.txt"), ("Alle Dateien", "*.*")])
+
+    def _waehle_datei(self, was, titel, dateitypen):
         if not self.ordner:
             messagebox.showinfo("Erst Ordner wählen", "Bitte zuerst den Projektordner wählen.", parent=self)
             return
-        datei = filedialog.askopenfilename(
-            initialdir=self.ordner, title="Standard-LV-Datei auswählen",
-            filetypes=[("Excel", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+        datei = filedialog.askopenfilename(initialdir=self.ordner, title=titel, filetypes=dateitypen)
         if datei:
-            self._standard_datei = Path(datei)
-            self._settings[f"standard::{self.ordner}"] = datei
+            setattr(self, f"_{was}_datei", Path(datei))
+            self._settings[f"{was}::{self.ordner}"] = datei
             save_settings(self._settings)
             self._pruefen()
 
@@ -259,18 +274,22 @@ class App(tk.Tk):
         if not self.ordner:
             self._waehle_ordner()
             return
-        standard = self._standard_datei
         try:
-            self.ergebnis = pruefe_ordner(self.ordner, standard_datei=standard)
+            self.ergebnis = pruefe_ordner(
+                self.ordner,
+                standard_datei=self._standard_datei,
+                projekt_datei=self._projekt_datei,
+                bericht_datei=self._bericht_datei)
         except FileNotFoundError as e:
-            if str(e).startswith("Kein Standard-LV"):
-                auswahl = messagebox.askyesno(
-                    "Standard-LV auswählen",
-                    str(e) + "\n\nJetzt Standard-LV-Datei manuell auswählen?")
-                if auswahl:
+            text = str(e)
+            if text.startswith("Kein Standard-LV"):
+                if messagebox.askyesno("Standard-LV auswählen", text + "\n\nJetzt Standard-LV manuell auswählen?"):
                     self._waehle_standard()
-                return
-            messagebox.showerror("Prüfung nicht möglich", str(e))
+            elif text.startswith("Kein Projekt-LV"):
+                if messagebox.askyesno("Projekt-LV auswählen", text + "\n\nJetzt Projekt-LV manuell auswählen?"):
+                    self._waehle_projekt()
+            else:
+                messagebox.showerror("Prüfung nicht möglich", text)
             return
         except ValueError as e:
             messagebox.showerror("Prüfung nicht möglich", str(e))
@@ -278,9 +297,10 @@ class App(tk.Tk):
         self._refresh_table()
         counts = self.ergebnis.status_counts()
         self.status_var.set(
-            f"OK: {counts['OK']} · Abweichungen: {counts['ABWEICHUNG']} · "
-            f"Fehlt: {counts['FEHLT']} · Zusätzlich: {counts['ZUSAETZLICH']} · "
-            f"Plausibilität: {len(self.ergebnis.global_befunde)}")
+            f"LV: {Path(self.ergebnis.projekt_datei).name} | Standard: {Path(self.ergebnis.standard_datei).name} | "
+            f"Bericht: {Path(self.ergebnis.bericht_datei).name if self.ergebnis.bericht_datei else '—'} | "
+            f"OK: {counts['OK']} · Abw.: {counts['ABWEICHUNG']} · Fehlt: {counts['FEHLT']} · "
+            f"Zus.: {counts['ZUSAETZLICH']} · Plaus.: {len(self.ergebnis.global_befunde)}")
 
     def _visible(self):
         if self.ergebnis is None:

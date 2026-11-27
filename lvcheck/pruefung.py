@@ -1,3 +1,5 @@
+import datetime
+import json
 from pathlib import Path
 
 from . import plausibility, spellcheck
@@ -6,83 +8,131 @@ from .lv_io import parse_lv, vergleiche
 from .models import PruefErgebnis
 
 
+def _log(ordner: Path, text: str) -> None:
+    try:
+        eintrag = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}\n"
+        (Path.home() / "TenderCheck_log.txt").open("a", encoding="utf-8").write(eintrag)
+    except OSError:
+        pass
+
+
 def _alle_dateien(ordner: Path) -> list:
     dateien = [p for p in ordner.rglob("*") if p.is_file()]
     dateien.sort(key=lambda p: (len(p.parts), str(p).lower()))
     return dateien
 
 
-def finde_dateien(ordner: Path, standard_name: str = None) -> dict:
-    dateien = {"standard": None, "lv": [], "bericht": None}
-    xlsx = []
+def diagnose(ordner: Path) -> dict:
+    """Sammelt alles Erkennbare im Ordner – auch für die Anzeige in der Oberfläche."""
+    info = {"xlsx": [], "berichte": [], "andere": [], "alle_dateien": []}
     for p in _alle_dateien(ordner):
+        rel = str(p.relative_to(ordner))
+        info["alle_dateien"].append(rel)
         n = p.name.lower()
         if p.suffix.lower() in LV_EXTENSIONS:
-            xlsx.append(p)
+            info["xlsx"].append(p)
         elif p.suffix.lower() in (".docx", ".txt") and any(h in n for h in REPORT_HINTS):
-            dateien["bericht"] = p
+            info["berichte"].append(p)
+        elif p.suffix.lower() in (".doc", ".xls", ".pdf"):
+            info["andere"].append(p)
+    return info
+
+
+def finde_dateien(ordner: Path, standard_name: str = None,
+                  projekt_name: str = None, bericht_name: str = None) -> dict:
+    info = diagnose(ordner)
+    xlsx = info["xlsx"]
+    berichte = info["berichte"]
+
+    dateien = {"standard": None, "lv": [], "bericht": None}
+    if bericht_name:
+        treffer = [p for p in berichte + info["andere"] if p.name == bericht_name]
+        if treffer:
+            dateien["bericht"] = treffer[0]
+    elif len(berichte) == 1:
+        dateien["bericht"] = berichte[0]
 
     if standard_name:
         treffer = [p for p in xlsx if p.name == standard_name]
         if treffer:
             dateien["standard"] = treffer[0]
-            dateien["lv"] = [p for p in xlsx if p != dateien["standard"]]
-            return dateien
-
-    for p in xlsx:
-        n = p.name.lower()
-        if any(h in n for h in STANDARD_HINTS):
-            dateien["standard"] = p
-            break
+    if dateien["standard"] is None:
+        for p in xlsx:
+            if any(h in p.name.lower() for h in STANDARD_HINTS):
+                dateien["standard"] = p
+                break
     if dateien["standard"] is None:
         unterordner = [p for p in xlsx if "standard" in str(p.parent.relative_to(ordner)).lower()]
         if len(unterordner) == 1:
             dateien["standard"] = unterordner[0]
-    dateien["lv"] = [p for p in xlsx if p != dateien["standard"]]
+
+    rest = [p for p in xlsx if p != dateien["standard"]]
+    if projekt_name:
+        treffer = [p for p in rest if p.name == projekt_name]
+        if treffer:
+            dateien["lv"] = [treffer[0]]
+        else:
+            dateien["lv"] = rest
+    else:
+        dateien["lv"] = rest
 
     if dateien["standard"] is None and len(xlsx) == 1:
         dateien["standard"] = xlsx[0]
+        dateien["lv"] = []
+    _log(ordner, f"finde_dateien: standard={dateien['standard']} lv={dateien['lv']} bericht={dateien['bericht']}")
     return dateien
 
 
 def fehlertext_standard(ordner: Path) -> str:
-    xlsx = [p for p in _alle_dateien(ordner) if p.suffix.lower() in LV_EXTENSIONS]
-    if not xlsx:
-        return ("Keine Excel-Datei (.xlsx) im Projektordner gefunden. "
-                "Bitte das Standard-LV und das Projekt-LV als .xlsx ablegen.")
-    namen = "\n".join(f"  · {p.name}" + (f"  (Ordner: {p.parent.name})" if p.parent != ordner else "")
-                      for p in xlsx)
+    info = diagnose(ordner)
+    if not info["xlsx"]:
+        extra = ""
+        if info["andere"]:
+            extra = ("\n\nHinweis: Diese Dateien könnten Excel/Word enthalten, "
+                     "sind aber im falschen Format:\n  · " + "\n  · ".join(
+                         f"{p.name} ({p.suffix})" for p in info["andere"]) +
+                     "\nBitte in Excel als .xlsx bzw. in Word als .docx speichern.")
+        return ("Keine Excel-Datei (.xlsx) im Projektordner gefunden.\n"
+                "Ordnerinhalt:\n  · " + ("\n  · ".join(info["alle_dateien"][:20]) or "(leer)") + extra)
+    namen = "\n".join(f"  · {p.relative_to(ordner)}" for p in info["xlsx"])
     return ("Kein Standard-LV eindeutig erkannt.\n\n"
-            "Gefundene Excel-Dateien:\n"
-            f"{namen}\n\n"
-            "Bitte im nächsten Schritt die Standard-LV-Datei manuell auswählen.\n"
-            "Tipp: Alternativ die Datei mit „Standard“ im Namen versehen "
-            "oder in einen Unterordner „Standard-LV“ legen.")
+            f"Excel-Dateien im Ordner:\n{namen}\n\n"
+            "Lösung: Standard-LV-Datei manuell auswählen (nächster Dialog) "
+            "oder Datei mit „Standard“ im Namen versehen bzw. in einen "
+            "Unterordner „Standard-LV“ legen.")
 
 
-def pruefe_ordner(ordner: Path, standard_datei: Path = None) -> PruefErgebnis:
+def pruefe_ordner(ordner: Path, standard_datei: Path = None,
+                  projekt_datei: Path = None, bericht_datei: Path = None) -> PruefErgebnis:
     standard_name = standard_datei.name if standard_datei else None
-    dateien = finde_dateien(ordner, standard_name)
+    projekt_name = projekt_datei.name if projekt_datei else None
+    bericht_name = bericht_datei.name if bericht_datei else None
+    dateien = finde_dateien(ordner, standard_name, projekt_name, bericht_name)
+    _log(ordner, f"pruefe_ordner: {json.dumps({k: str(v) for k, v in dateien.items()})}")
     if dateien["standard"] is None:
         raise FileNotFoundError(fehlertext_standard(ordner))
     if not dateien["lv"]:
         raise FileNotFoundError(
             "Kein Projekt-LV (.xlsx) gefunden. Der Ordner muss zusätzlich zum "
-            "Standard-LV noch das zu prüfende LV enthalten.")
+            "Standard-LV noch das zu prüfende LV enthalten.\n\n"
+            "Lösung: „Projekt-LV wählen…“ in der Werkzeugleiste oder eine zweite "
+            "Excel-Datei in den Ordner legen.")
 
     standard = parse_lv(dateien["standard"])
     if not standard:
-        raise ValueError(f"Standard-LV enthält keine erkennbaren Positionen: {dateien['standard'].name}")
+        raise ValueError(f"Standard-LV enthält keine erkennbaren Positionen: {dateien['standard'].name}\n\n"
+                         "Erwartet wird eine Kopfzeile mit Spalten wie „Pos-Nr“, „Kurztext“/„Bezeichnung“, "
+                         "„Menge“, „Einheit“.")
 
     spellcheck.set_whitelist(
         [w for p in standard for w in (p.kurztext, p.langtext, p.einheit)])
 
-    projekt_datei = dateien["lv"][0]
-    projekt = parse_lv(projekt_datei)
+    projekt_datei_pfad = dateien["lv"][0]
+    projekt = parse_lv(projekt_datei_pfad)
 
     positionen = vergleiche(standard, projekt)
     ergebnis = PruefErgebnis(
-        projekt_datei=str(projekt_datei),
+        projekt_datei=str(projekt_datei_pfad),
         standard_datei=str(dateien["standard"]),
         bericht_datei=str(dateien["bericht"]) if dateien["bericht"] else "",
         positionen=positionen,
