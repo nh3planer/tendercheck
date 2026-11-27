@@ -12,6 +12,8 @@ class Position:
     ep: str = ""
     row: int = 0
     source_file: str = ""
+    sheet: str = ""
+    mapping: dict = field(default_factory=dict)
     geloescht: bool = False
 
     def text(self) -> str:
