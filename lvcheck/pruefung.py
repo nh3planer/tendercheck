@@ -6,35 +6,69 @@ from .lv_io import parse_lv, vergleiche
 from .models import PruefErgebnis
 
 
-def finde_dateien(ordner: Path) -> dict:
-    dateien = {"standard": None, "lv": [], "bericht": None}
-    kandidaten = [p for p in ordner.iterdir() if p.is_file()]
-    for p in kandidaten:
-        n = p.name.lower()
-        if p.suffix.lower() in LV_EXTENSIONS:
-            if any(h in n for h in STANDARD_HINTS):
-                dateien["standard"] = p
-            else:
-                dateien["lv"].append(p)
-        elif p.suffix.lower() in (".docx", ".txt") and any(h in n for h in REPORT_HINTS):
-            dateien["bericht"] = p
-    unterordner = ordner / "Standard-LV"
-    if unterordner.is_dir():
-        for p in unterordner.iterdir():
-            if p.suffix.lower() in LV_EXTENSIONS:
-                dateien["standard"] = p
-                dateien["lv"] = [f for f in dateien["lv"] if f != p]
+def _alle_dateien(ordner: Path) -> list:
+    dateien = [p for p in ordner.rglob("*") if p.is_file()]
+    dateien.sort(key=lambda p: (len(p.parts), str(p).lower()))
     return dateien
 
 
-def pruefe_ordner(ordner: Path) -> PruefErgebnis:
-    dateien = finde_dateien(ordner)
+def finde_dateien(ordner: Path, standard_name: str = None) -> dict:
+    dateien = {"standard": None, "lv": [], "bericht": None}
+    xlsx = []
+    for p in _alle_dateien(ordner):
+        n = p.name.lower()
+        if p.suffix.lower() in LV_EXTENSIONS:
+            xlsx.append(p)
+        elif p.suffix.lower() in (".docx", ".txt") and any(h in n for h in REPORT_HINTS):
+            dateien["bericht"] = p
+
+    if standard_name:
+        treffer = [p for p in xlsx if p.name == standard_name]
+        if treffer:
+            dateien["standard"] = treffer[0]
+            dateien["lv"] = [p for p in xlsx if p != dateien["standard"]]
+            return dateien
+
+    for p in xlsx:
+        n = p.name.lower()
+        if any(h in n for h in STANDARD_HINTS):
+            dateien["standard"] = p
+            break
     if dateien["standard"] is None:
-        raise FileNotFoundError(
-            "Kein Standard-LV gefunden. Die Datei muss „Standard“ im Namen tragen "
-            "oder im Unterordner „Standard-LV“ liegen.")
+        unterordner = [p for p in xlsx if "standard" in str(p.parent.relative_to(ordner)).lower()]
+        if len(unterordner) == 1:
+            dateien["standard"] = unterordner[0]
+    dateien["lv"] = [p for p in xlsx if p != dateien["standard"]]
+
+    if dateien["standard"] is None and len(xlsx) == 1:
+        dateien["standard"] = xlsx[0]
+    return dateien
+
+
+def fehlertext_standard(ordner: Path) -> str:
+    xlsx = [p for p in _alle_dateien(ordner) if p.suffix.lower() in LV_EXTENSIONS]
+    if not xlsx:
+        return ("Keine Excel-Datei (.xlsx) im Projektordner gefunden. "
+                "Bitte das Standard-LV und das Projekt-LV als .xlsx ablegen.")
+    namen = "\n".join(f"  · {p.name}" + (f"  (Ordner: {p.parent.name})" if p.parent != ordner else "")
+                      for p in xlsx)
+    return ("Kein Standard-LV eindeutig erkannt.\n\n"
+            "Gefundene Excel-Dateien:\n"
+            f"{namen}\n\n"
+            "Bitte im nächsten Schritt die Standard-LV-Datei manuell auswählen.\n"
+            "Tipp: Alternativ die Datei mit „Standard“ im Namen versehen "
+            "oder in einen Unterordner „Standard-LV“ legen.")
+
+
+def pruefe_ordner(ordner: Path, standard_datei: Path = None) -> PruefErgebnis:
+    standard_name = standard_datei.name if standard_datei else None
+    dateien = finde_dateien(ordner, standard_name)
+    if dateien["standard"] is None:
+        raise FileNotFoundError(fehlertext_standard(ordner))
     if not dateien["lv"]:
-        raise FileNotFoundError("Kein Projekt-LV (.xlsx) im Ordner gefunden.")
+        raise FileNotFoundError(
+            "Kein Projekt-LV (.xlsx) gefunden. Der Ordner muss zusätzlich zum "
+            "Standard-LV noch das zu prüfende LV enthalten.")
 
     standard = parse_lv(dateien["standard"])
     if not standard:

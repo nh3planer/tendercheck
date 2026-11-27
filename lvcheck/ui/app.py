@@ -142,6 +142,7 @@ class App(tk.Tk):
         self.configure(bg=COLORS["bg"])
         self.ergebnis = None
         self.ordner = None
+        self._standard_datei = None
         self._settings = load_settings()
         self._build()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -174,6 +175,7 @@ class App(tk.Tk):
             b.pack(side="left", padx=6, pady=8)
             return b
         btn("Projektordner wählen…", c["primary"], self._waehle_ordner)
+        btn("Standard-LV wählen…", c["sidebar_hover"], self._waehle_standard)
         btn("Prüfen", c["success"], self._pruefen)
         btn("Rechtschreibung automatisch korrigieren", c["info"], self._auto_spell)
         btn("LV speichern", c["accent"], self._speichern)
@@ -223,6 +225,9 @@ class App(tk.Tk):
 
         if self._settings.get("letzter_ordner"):
             self.ordner = Path(self._settings["letzter_ordner"])
+            gespeichert = self._settings.get(f"standard::{self.ordner}")
+            if gespeichert and Path(gespeichert).exists():
+                self._standard_datei = Path(gespeichert)
             self.status_var.set(f"Ordner: {self.ordner}")
 
     def _waehle_ordner(self):
@@ -231,17 +236,43 @@ class App(tk.Tk):
         if ordner:
             self.ordner = Path(ordner)
             self._settings["letzter_ordner"] = str(self.ordner)
+            gespeichert = self._settings.get(f"standard::{self.ordner}")
+            self._standard_datei = Path(gespeichert) if gespeichert and Path(gespeichert).exists() else None
             save_settings(self._settings)
             self.status_var.set(f"Ordner: {self.ordner}")
+            self._pruefen()
+
+    def _waehle_standard(self):
+        if not self.ordner:
+            messagebox.showinfo("Erst Ordner wählen", "Bitte zuerst den Projektordner wählen.", parent=self)
+            return
+        datei = filedialog.askopenfilename(
+            initialdir=self.ordner, title="Standard-LV-Datei auswählen",
+            filetypes=[("Excel", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+        if datei:
+            self._standard_datei = Path(datei)
+            self._settings[f"standard::{self.ordner}"] = datei
+            save_settings(self._settings)
             self._pruefen()
 
     def _pruefen(self):
         if not self.ordner:
             self._waehle_ordner()
             return
+        standard = self._standard_datei
         try:
-            self.ergebnis = pruefe_ordner(self.ordner)
-        except (FileNotFoundError, ValueError) as e:
+            self.ergebnis = pruefe_ordner(self.ordner, standard_datei=standard)
+        except FileNotFoundError as e:
+            if str(e).startswith("Kein Standard-LV"):
+                auswahl = messagebox.askyesno(
+                    "Standard-LV auswählen",
+                    str(e) + "\n\nJetzt Standard-LV-Datei manuell auswählen?")
+                if auswahl:
+                    self._waehle_standard()
+                return
+            messagebox.showerror("Prüfung nicht möglich", str(e))
+            return
+        except ValueError as e:
             messagebox.showerror("Prüfung nicht möglich", str(e))
             return
         self._refresh_table()

@@ -31,7 +31,7 @@ COLORS = {
     "info_soft": "#F6E3E8",
 }
 
-STANDARD_HINTS = ("standard", "standard-lv", "standardlv", "stlv")
+STANDARD_HINTS = ("standard", "standard-lv", "standardlv", "stlv", "referenz", "muster", "vorlage", "stamm")
 REPORT_HINTS = ("bericht", "report", "technisch", "gutachten")
 LV_EXTENSIONS = (".xlsx", ".xlsm")
 
