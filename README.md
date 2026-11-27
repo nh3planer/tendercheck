@@ -13,6 +13,12 @@ Interaktives Prüfwerkzeug für Leistungsverzeichnisse: vergleicht das Standard-
 
 ## Installation (Windows)
 
+**Variante A – als EXE (empfohlen für alle Mitarbeiter):**
+1. Auf einem Windows-PC mit Python: `build_exe.bat` doppelklicken.
+2. Die erzeugte Datei `dist\TenderCheck.exe` an alle verteilen – **eine einzelne Datei, kein Python nötig** auf den Ziel-PCs.
+
+**Variante B – mit Python:**
+
 1. [Python 3.10+](https://www.python.org/downloads/) installieren („Add python.exe to PATH" aktivieren).
 2. Diesen Ordner herunterladen/zkopieren.
 3. `install_windows.bat` doppelklicken.
@@ -46,6 +52,9 @@ MeinProjekt/
 ```bash
 pip install -r requirements.txt
 python -m pytest tests/
+python main.py --selftest
 ```
+
+EXE-Neubau: `python -m PyInstaller --clean --noconfirm TenderCheck.spec` (oder `build_exe.bat`).
 
 Logo austauschen: `lvcheck/assets/ep_logo.png` durch die gewünschte Datei ersetzen (PNG, transparent, breit ~2000 px).

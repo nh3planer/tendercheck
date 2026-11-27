@@ -1,9 +1,11 @@
 import json
 import os
+import sys
 from pathlib import Path
 
 APP_NAME = "TenderCheck"
-LOGO_FILE = Path(__file__).resolve().parent / "assets" / "ep_logo.png"
+_BASE = Path(getattr(sys, "_MEIPASS", "") or Path(__file__).resolve().parent.parent)
+LOGO_FILE = _BASE / "lvcheck" / "assets" / "ep_logo.png"
 SETTINGS_FILE = "tendercheck_einstellungen.json"
 
 # Original-Farbwelt von Eckert & Partner (kaelteplaner.de)
