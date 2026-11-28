@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .. import spellcheck
 from ..config import COLORS, LOGO_FILE, load_settings, save_settings
+from ..gaeb_io import GAEBOptionen
 from ..lv_io import speichere_lv
 from ..pdf_export import export_pdf
 from ..pruefung import auto_korrektur, pruefe_ordner
@@ -15,6 +16,89 @@ STATUS_TAG = {
     "FEHLT": "fehlt",
     "ZUSAETZLICH": "zusaetzlich",
 }
+
+
+class EinleseOptionenDialog(tk.Toplevel):
+    """Einlese-Optionen für GAEB-Dateien – angelehnt an den GAEB-Export-Dialog."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.title("Einlese-Optionen")
+        self.configure(bg=COLORS["bg"])
+        self.geometry("520x560")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self._build()
+
+    def _build(self):
+        c = COLORS
+        opts = self.app.gaeb_optionen
+
+        head = tk.Frame(self, bg=c["primary"])
+        head.pack(fill="x")
+        tk.Label(head, text="Einlese-Optionen (GAEB & LV)", bg=c["primary"], fg="white",
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=14, pady=8)
+        tk.Label(head, text="Gilt für Standard-LV und Projekt-LV · wird gespeichert",
+                 bg=c["primary"], fg=c["accent"], font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(0, 8))
+
+        body = tk.Frame(self, bg=c["card"])
+        body.pack(fill="both", expand=True, padx=14, pady=10)
+
+        def gruppe(titel):
+            tk.Label(body, text=titel, bg=c["card"], fg=c["primary"],
+                     font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(8, 2))
+
+        gruppe("GAEB-Version (Format wird automatisch erkannt)")
+        self.version_var = tk.StringVar(value=opts.version)
+        for wert, label in (("auto", "Automatisch (empfohlen)"), ("2000", "GAEB 2000"),
+                            ("3.1", "GAEB DA XML 3.1"), ("3.2", "GAEB DA XML 3.2")):
+            tk.Radiobutton(body, text=label, variable=self.version_var, value=wert,
+                           bg=c["card"], activebackground=c["card"], font=("Segoe UI", 10)
+                           ).pack(anchor="w", padx=8)
+
+        gruppe("Textfassung")
+        self.text_var = tk.StringVar(value=opts.textfassung)
+        for wert, label in (("kurz", "Nur Kurztext"), ("beide", "Kurz- und Langtext")):
+            tk.Radiobutton(body, text=label, variable=self.text_var, value=wert,
+                           bg=c["card"], activebackground=c["card"], font=("Segoe UI", 10)
+                           ).pack(anchor="w", padx=8)
+
+        gruppe("Austauschphase")
+        self.phase_var = tk.StringVar(value=opts.phase)
+        for wert, label in (("alle", "Alle Phasen"), ("81", "81 – LV (ohne Preise)"),
+                            ("82", "82 – Kostenansatz-LV (mit Preisen)"),
+                            ("83", "83 – Angebotsaufforderung"),
+                            ("84", "84 – Angebotsabgabe (Bietpreise)"),
+                            ("86", "86 – Auftrags-LV")):
+            tk.Radiobutton(body, text=label, variable=self.phase_var, value=wert,
+                           bg=c["card"], activebackground=c["card"], font=("Segoe UI", 10)
+                           ).pack(anchor="w", padx=8)
+
+        tk.Label(body, text="Hinweis: LV wird beim Einlesen immer überprüft (Rechtschreibung, Vergleich, Plausibilität).",
+                 bg=c["card"], fg=c["muted"], font=("Segoe UI", 9, "italic")
+                 ).pack(anchor="w", pady=(8, 0))
+
+        unten = tk.Frame(self, bg=c["bg"])
+        unten.pack(fill="x", padx=14, pady=(0, 12))
+        tk.Button(unten, text="Übernehmen", bg=c["success"], fg="white", relief="flat",
+                  font=("Segoe UI", 10, "bold"), padx=16, pady=6, cursor="hand2",
+                  command=self._uebernehmen).pack(side="right")
+        tk.Button(unten, text="Abbrechen", bg=c["muted"], fg="white", relief="flat",
+                  font=("Segoe UI", 10), padx=16, pady=6, cursor="hand2",
+                  command=self.destroy).pack(side="right", padx=6)
+
+    def _uebernehmen(self):
+        self.app.gaeb_optionen = GAEBOptionen(
+            textfassung=self.text_var.get(),
+            phase=self.phase_var.get(),
+            version=self.version_var.get(),
+        )
+        self.app._settings["gaeb_optionen"] = self.app.gaeb_optionen.zu_dict()
+        save_settings(self.app._settings)
+        self.destroy()
+        self.app._pruefen()
 
 
 class PositionDialog(tk.Toplevel):
@@ -143,7 +227,15 @@ class App(tk.Tk):
         self.ergebnis = None
         self.ordner = None
         self._standard_datei = None
+        self._projekt_datei = None
+        self._bericht_datei = None
         self._settings = load_settings()
+        ges = self._settings.get("gaeb_optionen") or {}
+        self.gaeb_optionen = GAEBOptionen(
+            textfassung=ges.get("textfassung", "beide"),
+            phase=ges.get("phase", "alle"),
+            version=ges.get("version", "auto"),
+        )
         self._build()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -178,6 +270,7 @@ class App(tk.Tk):
         btn("Standard-LV wählen…", c["sidebar_hover"], self._waehle_standard)
         btn("Projekt-LV wählen…", c["sidebar_hover"], self._waehle_projekt)
         btn("Bericht wählen…", c["sidebar_hover"], self._waehle_bericht)
+        btn("Einlese-Optionen…", c["accent"], self._einlese_optionen)
         btn("Prüfen", c["success"], self._pruefen)
         btn("Rechtschreibung automatisch korrigieren", c["info"], self._auto_spell)
         btn("LV speichern", c["accent"], self._speichern)
@@ -271,7 +364,14 @@ class App(tk.Tk):
             setattr(self, f"_{was}_datei", Path(datei))
             self._settings[f"{was}::{self.ordner}"] = datei
             save_settings(self._settings)
-            self._pruefen()
+            if was in ("standard", "projekt") and datei.lower().endswith(
+                    (".x31", ".x11", ".x81", ".x82", ".gaeb", ".xml")):
+                EinleseOptionenDialog(self, self)
+            else:
+                self._pruefen()
+
+    def _einlese_optionen(self):
+        EinleseOptionenDialog(self, self)
 
     def _pruefen(self):
         if not self.ordner:
@@ -282,7 +382,8 @@ class App(tk.Tk):
                 self.ordner,
                 standard_datei=self._standard_datei,
                 projekt_datei=self._projekt_datei,
-                bericht_datei=self._bericht_datei)
+                bericht_datei=self._bericht_datei,
+                gaeb_optionen=self.gaeb_optionen)
         except FileNotFoundError as e:
             text = str(e)
             if text.startswith("Kein Standard-LV"):

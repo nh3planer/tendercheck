@@ -107,7 +107,8 @@ def fehlertext_standard(ordner: Path) -> str:
 
 
 def pruefe_ordner(ordner: Path, standard_datei: Path = None,
-                  projekt_datei: Path = None, bericht_datei: Path = None) -> PruefErgebnis:
+                  projekt_datei: Path = None, bericht_datei: Path = None,
+                  gaeb_optionen=None) -> PruefErgebnis:
     standard_name = standard_datei.name if standard_datei else None
     projekt_name = projekt_datei.name if projekt_datei else None
     bericht_name = bericht_datei.name if bericht_datei else None
@@ -122,7 +123,7 @@ def pruefe_ordner(ordner: Path, standard_datei: Path = None,
             "Lösung: „Projekt-LV wählen…“ in der Werkzeugleiste oder eine zweite "
             "Excel-Datei in den Ordner legen.")
 
-    standard = parse_lv(dateien["standard"])
+    standard = parse_lv(dateien["standard"], optionen=gaeb_optionen)
     if not standard:
         raise ValueError(
             f"Standard-LV enthält keine erkennbaren Positionen: {dateien['standard'].name}\n\n"
@@ -138,7 +139,7 @@ def pruefe_ordner(ordner: Path, standard_datei: Path = None,
         [w for p in standard for w in (p.kurztext, p.langtext, p.einheit)])
 
     projekt_datei_pfad = dateien["lv"][0]
-    projekt = parse_lv(projekt_datei_pfad)
+    projekt = parse_lv(projekt_datei_pfad, optionen=gaeb_optionen)
 
     positionen = vergleiche(standard, projekt)
     ergebnis = PruefErgebnis(

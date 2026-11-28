@@ -267,7 +267,7 @@ def _parse_sheet(ws, datei):
     return _zeilen_zu_positionen(zeilen, datei, sheet=ws.title)
 
 
-def parse_lv(datei: Path) -> list:
+def parse_lv(datei: Path, optionen=None) -> list:
     """Liest alle Tabellenblätter (Excel) bzw. alle Tabellen (PDF)
     und liefert die Positionen des Blattes mit den meisten Positionen."""
     if str(datei).lower().endswith(".pdf"):
@@ -275,7 +275,7 @@ def parse_lv(datei: Path) -> list:
         return _zeilen_zu_positionen(lies_pdf_zeilen(datei), datei, sheet="PDF")
     from .gaeb_io import _ist_gaeb_xml, parse_gaeb
     if _ist_gaeb_xml(datei):
-        return parse_gaeb(datei)
+        return parse_gaeb(datei, optionen)
     wb = load_workbook(datei, data_only=True, read_only=False)
     beste = []
     for ws in wb.worksheets:
