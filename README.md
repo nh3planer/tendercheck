@@ -42,14 +42,18 @@ MeinProjekt/
 
 Falls Dateien nicht automatisch erkannt werden: Buttons **„Standard-LV wählen…“**, **„Projekt-LV wählen…“**, **„Bericht wählen…“** – die Auswahl wird pro Ordner gespeichert.
 
-## Bedienung
+## Bedienung – zwei Schritte
 
-1. **Projektordner wählen…** – die Prüfung startet automatisch.
-2. Tabelle zeigt alle Positionen mit farbigen Status (Filter „nur Befunde" standardmäßig aktiv).
-3. **Doppelklick** auf eine Position öffnet den Editor: bearbeiten, korrigieren, Standard übernehmen oder löschen.
-4. **Rechtschreibung automatisch korrigieren** übernimmt eindeutige Vorschläge für alle Positionen.
-5. **LV speichern** schreibt `Projekt-LV_geprüft.xlsx` in den Projektordner.
-6. **Als PDF exportieren…** erzeugt das Prüfprotokoll mit Markierungen.
+**Schritt 1: LV-Vergleich (Projekt-LV ↔ Standard-LV)**
+1. **Projektordner wählen…** – der Vergleich startet automatisch.
+2. Wird ein LV nicht automatisch gelesen, öffnet sich der **interaktive Einlese-Dialog**: die Datei wird am Bildschirm gezeigt (inkl. Beispieldaten je Spalte) und ihr ordnet per Dropdown zu, welche Spalte Pos-Nr/Kurztext/Menge/Einheit/EP ist. Die Zuordnung wird pro Datei gespeichert.
+3. Die Tabelle zeigt alle Positionen mit farbigen Statusmarkierungen (Filter „nur Befunde“ standardmäßig aktiv).
+4. **Doppelklick** auf eine Position öffnet den Editor: bearbeiten, Rechtschreibung korrigieren, Standard übernehmen oder Position **löschen**.
+
+**Schritt 2: Plausibilitätsprüfung (auf Anstoß)**
+5. Button **„Plausibilität prüfen (Schritt 2)“** – gleicht das geladene LV mit dem technischen Bericht ab.
+
+**Abschluss:** **„Rechtschreibung automatisch korrigieren“**, **„LV speichern“** (`…_geprüft.xlsx`) und **„Als PDF exportieren…“** (Prüfprotokoll mit Markierungen).
 
 ## Entwicklung
 

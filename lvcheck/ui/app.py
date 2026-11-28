@@ -5,6 +5,116 @@ from pathlib import Path
 from .. import spellcheck
 from ..config import COLORS, LOGO_FILE, load_settings, save_settings
 from ..gaeb_io import GAEBOptionen
+from ..lv_io import liefere_blaetter
+
+FELD_AUSWAHL = [("", "– ignorieren –"), ("pos", "Pos-Nr"), ("kurztext", "Kurztext"),
+                ("langtext", "Langtext"), ("menge", "Menge"), ("einheit", "Einheit"), ("ep", "EP")]
+
+
+class SpaltenDialog(tk.Toplevel):
+    """Interaktiver Import: LV am Bildschirm zeigen, Spalten per Dropdown zuordnen."""
+
+    def __init__(self, parent, datei, hinweis=""):
+        super().__init__(parent)
+        self.title(f"LV einlesen: {Path(datei).name}")
+        self.configure(bg=COLORS["bg"])
+        self.geometry("980x640")
+        self.transient(parent)
+        self.grab_set()
+        self.datei = datei
+        self.result = None
+        self.blaetter = liefere_blaetter(Path(datei))
+        if not self.blaetter:
+            messagebox.showerror(
+                "Nicht lesbar",
+                "Diese Datei kann nicht geöffnet werden.\n"
+                "Für GAEB-Dateien ist keine Spaltenauswahl nötig.", parent=self)
+            self.after(10, self.destroy)
+            return
+        self._build(hinweis)
+
+    def _build(self, hinweis):
+        c = COLORS
+        head = tk.Frame(self, bg=c["primary"])
+        head.pack(fill="x")
+        tk.Label(head, text=f"LV einlesen: {Path(self.datei).name}", bg=c["primary"],
+                 fg="white", font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=14, pady=6)
+        tk.Label(head, text=hinweis or "Bitte zuordnen, welche Spalte was enthält – danach wird das LV geladen.",
+                 bg=c["primary"], fg=c["accent"], font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(0, 6))
+
+        top = tk.Frame(self, bg=c["card"])
+        top.pack(fill="x", padx=14, pady=(10, 0))
+        blatt_namen = list(self.blaetter)
+        if len(blatt_namen) > 1:
+            tk.Label(top, text="Tabellenblatt:", bg=c["card"], fg=c["muted"],
+                     font=("Segoe UI", 10)).pack(side="left", padx=(6, 4), pady=6)
+            self.blatt_var = tk.StringVar(value=blatt_namen[0])
+            cb = ttk.Combobox(top, textvariable=self.blatt_var, values=blatt_namen,
+                              state="readonly", width=28)
+            cb.pack(side="left", pady=6)
+            cb.bind("<<ComboboxSelected>>", lambda e: self._build_spalten())
+        else:
+            self.blatt_var = tk.StringVar(value=blatt_namen[0])
+
+        self.spalten_frame = tk.Frame(self, bg=c["card"])
+        self.spalten_frame.pack(fill="both", expand=True, padx=14, pady=10)
+        self._build_spalten()
+
+        unten = tk.Frame(self, bg=c["bg"])
+        unten.pack(fill="x", padx=14, pady=(0, 12))
+        tk.Button(unten, text="LV einlesen", bg=c["success"], fg="white", relief="flat",
+                  font=("Segoe UI", 10, "bold"), padx=18, pady=6, cursor="hand2",
+                  command=self._uebernehmen).pack(side="right")
+        tk.Button(unten, text="Abbrechen", bg=c["muted"], fg="white", relief="flat",
+                  font=("Segoe UI", 10), padx=14, pady=6, cursor="hand2",
+                  command=self.destroy).pack(side="right", padx=6)
+
+    def _build_spalten(self):
+        for w in self.spalten_frame.winfo_children():
+            w.destroy()
+        c = COLORS
+        zeilen = self.blaetter.get(self.blatt_var.get()) or []
+        n_cols = max((len(z) for z in zeilen[:200]), default=0)
+        n_cols = min(n_cols, 20)
+
+        tk.Label(self.spalten_frame, text="Spaltenzuordnung", bg=c["card"], fg=c["primary"],
+                 font=("Segoe UI", 11, "bold")).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 4))
+        self.kombos = {}
+        from ..lv_io import _detect_columns_row
+        vorschlag = {}
+        for zeile in zeilen[:60]:
+            vorschlag = _detect_columns_row(zeile)
+            if vorschlag:
+                break
+        for spalte in range(1, n_cols + 1):
+            buchstabe = chr(64 + spalte) if spalte <= 26 else str(spalte)
+            beispiele = [z[spalte - 1] for z in zeilen[:120]
+                         if len(z) >= spalte and str(z[spalte - 1]).strip()][:4]
+            aktuell = next((f for f, col in vorschlag.items() if col == spalte), "")
+            box = ttk.Combobox(self.spalten_frame, values=[label for _, label in FELD_AUSWAHL],
+                               state="readonly", width=18, font=("Segoe UI", 10))
+            box.set(dict(FELD_AUSWAHL).get(aktuell, "– ignorieren –"))
+            box.grid(row=spalte, column=1, sticky="w", padx=4, pady=2)
+            self.kombos[spalte] = box
+            tk.Label(self.spalten_frame, text=f"Spalte {buchstabe}", bg=c["card"], fg=c["primary"],
+                     font=("Segoe UI", 10, "bold"), width=10).grid(row=spalte, column=0, sticky="w")
+            tk.Label(self.spalten_frame, text="  ·  ".join(beispiele)[:80] or "(leer)", bg=c["card"],
+                     fg=c["muted"], font=("Segoe UI", 9), anchor="w", width=52).grid(
+                row=spalte, column=2, sticky="w", padx=4)
+
+    def _uebernehmen(self):
+        mapping = {}
+        for spalte, box in self.kombos.items():
+            label = box.get()
+            for feld, f_label in FELD_AUSWAHL:
+                if f_label == label and feld:
+                    mapping[feld] = spalte
+        if "pos" not in mapping:
+            messagebox.showwarning("Pos-Nr fehlt",
+                                   "Bitte mindestens die Spalte „Pos-Nr“ zuordnen.", parent=self)
+            return
+        self.result = {"blatt": self.blatt_var.get(), "mapping": mapping}
+        self.destroy()
 from ..lv_io import speichere_lv
 from ..pdf_export import export_pdf
 from ..pruefung import auto_korrektur, pruefe_ordner
@@ -271,7 +381,8 @@ class App(tk.Tk):
         btn("Projekt-LV wählen…", c["sidebar_hover"], self._waehle_projekt)
         btn("Bericht wählen…", c["sidebar_hover"], self._waehle_bericht)
         btn("Einlese-Optionen…", c["accent"], self._einlese_optionen)
-        btn("Prüfen", c["success"], self._pruefen)
+        btn("Prüfen (Schritt 1)", c["success"], self._pruefen)
+        btn("Plausibilität prüfen (Schritt 2)", c["info"], self._plausibilitaet)
         btn("Rechtschreibung automatisch korrigieren", c["info"], self._auto_spell)
         btn("LV speichern", c["accent"], self._speichern)
         btn("Als PDF exportieren…", c["warning"], self._pdf, fg=c["primary"])
@@ -377,13 +488,23 @@ class App(tk.Tk):
         if not self.ordner:
             self._waehle_ordner()
             return
+        if self._standard_datei is None or self._projekt_datei is None:
+            self._finde_standard_pfade()
+        standard_fix = None
+        projekt_fix = None
+        if self._standard_datei:
+            standard_fix = self._settings.get(f"mapping::{self._standard_datei}")
+        if self._projekt_datei:
+            projekt_fix = self._settings.get(f"mapping::{self._projekt_datei}")
         try:
             self.ergebnis = pruefe_ordner(
                 self.ordner,
                 standard_datei=self._standard_datei,
                 projekt_datei=self._projekt_datei,
                 bericht_datei=self._bericht_datei,
-                gaeb_optionen=self.gaeb_optionen)
+                gaeb_optionen=self.gaeb_optionen,
+                standard_fix=standard_fix,
+                projekt_fix=projekt_fix)
         except FileNotFoundError as e:
             text = str(e)
             if text.startswith("Kein Standard-LV"):
@@ -396,15 +517,55 @@ class App(tk.Tk):
                 messagebox.showerror("Prüfung nicht möglich", text)
             return
         except ValueError as e:
-            messagebox.showerror("Prüfung nicht möglich", str(e))
+            text = str(e)
+            datei = self._projekt_datei if text.startswith("Projekt-LV enthält") else self._standard_datei
+            if datei is None:
+                messagebox.showerror("Prüfung nicht möglich", text)
+                return
+            dialog = SpaltenDialog(self, datei, hinweis=text)
+            self.wait_window(dialog)
+            if dialog.result:
+                self._settings[f"mapping::{datei}"] = dialog.result
+                save_settings(self._settings)
+                self._pruefen()
             return
         self._refresh_table()
         counts = self.ergebnis.status_counts()
+        geladen = sum(1 for pp in self.ergebnis.positionen if pp.projekt is not None)
         self.status_var.set(
-            f"LV: {Path(self.ergebnis.projekt_datei).name} | Standard: {Path(self.ergebnis.standard_datei).name} | "
-            f"Bericht: {Path(self.ergebnis.bericht_datei).name if self.ergebnis.bericht_datei else '—'} | "
+            f"Schritt 1 · LV geladen: {geladen} Pos. | "
             f"OK: {counts['OK']} · Abw.: {counts['ABWEICHUNG']} · Fehlt: {counts['FEHLT']} · "
-            f"Zus.: {counts['ZUSAETZLICH']} · Plaus.: {len(self.ergebnis.global_befunde)}")
+            f"Zus.: {counts['ZUSAETZLICH']}")
+
+    def _finde_standard_pfade(self):
+        """Ergänzt Standard-/Projekt-LV aus dem Ordner, falls noch nicht gewählt."""
+        from ..pruefung import finde_dateien
+        dateien = finde_dateien(self.ordner)
+        standard = self._standard_datei or dateien["standard"]
+        projekt = self._projekt_datei or (dateien["lv"][0] if dateien["lv"] else None)
+        if standard and self._standard_datei is None:
+            self._standard_datei = Path(standard)
+        if projekt and self._projekt_datei is None:
+            self._projekt_datei = Path(projekt)
+        return (standard, projekt)
+
+    def _plausibilitaet(self):
+        """Schritt 2 auf Anstoß: Plausibilitätsprüfung gegen den technischen Bericht."""
+        if self.ergebnis is None:
+            messagebox.showinfo("Erst Schritt 1",
+                                "Bitte zuerst das Projekt-LV mit dem Standard-LV vergleichen.", parent=self)
+            return
+        from ..pruefung import plausibilitaet_pruefen
+        try:
+            befunde = plausibilitaet_pruefen(self.ergebnis, self.ordner,
+                                            bericht_datei=self._bericht_datei)
+        except (FileNotFoundError, ValueError) as e:
+            messagebox.showerror("Plausibilitätsprüfung", str(e))
+            return
+        self._refresh_table()
+        self.status_var.set(
+            f"Schritt 2 · Plausibilität: {len(befunde)} Befunde | "
+            f"Bericht: {Path(self.ergebnis.bericht_datei).name if self.ergebnis.bericht_datei else '—'}")
 
     def _visible(self):
         if self.ergebnis is None:

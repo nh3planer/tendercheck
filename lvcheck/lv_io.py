@@ -210,19 +210,23 @@ def _mapping_aus_stats(stats: dict, pos_col=None):
     return mapping
 
 
-def _zeilen_zu_positionen(zeilen: list, datei, sheet: str = ""):
+def _zeilen_zu_positionen(zeilen: list, datei, sheet: str = "", mapping_override: dict = None):
     """Wandelt Tabellenzeilen (Excel-Zellen oder PDF-Tabellen) in LV-Positionen um."""
-    mapping = None
-    start_index = 0
-    for i, zeile in enumerate(zeilen[:60]):
-        mapping = _detect_columns_row(zeile)
-        if mapping:
-            start_index = i + 1
-            break
-    if mapping is None:
-        mapping, _ = _heuristic_mapping_zeilen(zeilen)
-        if not mapping:
-            return []
+    if mapping_override:
+        mapping = mapping_override
+        start_index = 0
+    else:
+        mapping = None
+        start_index = 0
+        for i, zeile in enumerate(zeilen[:60]):
+            mapping = _detect_columns_row(zeile)
+            if mapping:
+                start_index = i + 1
+                break
+        if mapping is None:
+            mapping, _ = _heuristic_mapping_zeilen(zeilen)
+            if not mapping:
+                return []
 
     positionen = []
     for idx, zeile in enumerate(zeilen[start_index:], start=start_index + 1):
@@ -238,7 +242,9 @@ def _zeilen_zu_positionen(zeilen: list, datei, sheet: str = ""):
         pos_nr = val("pos")
         kurztext = val("kurztext")
         langtext = val("langtext")
-        if not pos_nr or not _ist_pos_nr(pos_nr):
+        if not pos_nr:
+            continue
+        if not mapping_override and not _ist_pos_nr(pos_nr):
             continue
         if not kurztext and not langtext:
             continue
@@ -265,6 +271,35 @@ def _parse_sheet(ws, datei):
     for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
         zeilen.append([(c.value if c.value is not None else "") for c in row])
     return _zeilen_zu_positionen(zeilen, datei, sheet=ws.title)
+
+
+def liefere_blaetter(datei: Path) -> dict:
+    """Tabellenblätter (Excel) bzw. eine Pseudo-Tabelle (PDF) mit Rohzeilen als Strings."""
+    blaetter = {}
+    if str(datei).lower().endswith(".pdf"):
+        from .pdf_io import lies_pdf_zeilen
+        blaetter["PDF"] = [["" if v is None else str(v) for v in z] for z in lies_pdf_zeilen(datei)]
+        return blaetter
+    from .gaeb_io import _ist_gaeb_xml
+    if _ist_gaeb_xml(datei):
+        return blaetter
+    wb = load_workbook(datei, data_only=True, read_only=False)
+    for ws in wb.worksheets:
+        zeilen = []
+        for row in ws.iter_rows(min_row=1, max_row=min(400, ws.max_row)):
+            zeilen.append(["" if c.value is None else str(c.value) for c in row])
+        blaetter[ws.title] = zeilen
+    return blaetter
+
+
+def parse_lv_fest(datei: Path, blatt: str, mapping: dict) -> list:
+    """Liest ein LV mit fester, vom Benutzer gewählter Spaltenzuordnung."""
+    blaetter = liefere_blaetter(datei)
+    zeilen = blaetter.get(blatt) or next(iter(blaetter.values()), [])
+    mapping = {k: int(v) for k, v in mapping.items() if v}
+    if "pos" not in mapping:
+        return []
+    return _zeilen_zu_positionen(zeilen, datei, sheet=blatt, mapping_override=mapping)
 
 
 def parse_lv(datei: Path, optionen=None) -> list:

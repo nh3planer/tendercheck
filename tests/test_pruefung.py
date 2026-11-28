@@ -8,7 +8,7 @@ from openpyxl import Workbook
 from lvcheck.lv_io import parse_lv, speichere_lv, vergleiche
 from lvcheck.pdf_export import export_pdf
 from lvcheck.plausibility import lies_bericht, pruefe as pruefe_plausibilitaet
-from lvcheck.pruefung import auto_korrektur, finde_dateien, pruefe_ordner
+from lvcheck.pruefung import auto_korrektur, finde_dateien, plausibilitaet_pruefen, pruefe_ordner
 from lvcheck import spellcheck
 
 
@@ -32,7 +32,6 @@ def test_projekt(tmp_path):
         ("1.2", "NH3-Verdichter", "Schraubenverdichter NH3", "3", "Stk", "48000,00"),
         ("2.1", "Wärmepumpe", "Zusätzliche Wärmepumpe", "1", "Stk", "15000,00"),
     ])
-    (tmp_path / "Technischer Bericht.docx.txt")  # noqa
     bericht = tmp_path / "Technischer_Bericht.txt"
     bericht.write_text(
         "Der Kühlraum wird mit einem Schraubenverdichter NH3 betrieben. "
@@ -54,7 +53,9 @@ def test_projekt(tmp_path):
     assert any("Külraumm" in w for w, _ in befunde["1.1"].rechtschreib_fehler)
     assert any(a.feld == "menge" for a in befunde["1.2"].abweichungen)
 
-    assert ergebnis.global_befunde, "Plausibilitätsbefunde erwartet"
+    befunde = plausibilitaet_pruefen(ergebnis, tmp_path)
+    assert befunde, "Plausibilitätsbefunde erwartet"
+    assert ergebnis.global_befunde == befunde
 
     n = auto_korrektur(ergebnis)
     assert n == 1

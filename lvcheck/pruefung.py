@@ -106,9 +106,23 @@ def fehlertext_standard(ordner: Path) -> str:
             "Unterordner „Standard-LV“ legen.")
 
 
+def _lade_standard(datei, gaeb_optionen, standard_fix):
+    if standard_fix:
+        from .lv_io import parse_lv_fest
+        return parse_lv_fest(datei, standard_fix.get("blatt", ""), standard_fix.get("mapping", {}))
+    return parse_lv(datei, optionen=gaeb_optionen)
+
+
+def _lade_projekt(datei, gaeb_optionen, projekt_fix):
+    if projekt_fix:
+        from .lv_io import parse_lv_fest
+        return parse_lv_fest(datei, projekt_fix.get("blatt", ""), projekt_fix.get("mapping", {}))
+    return parse_lv(datei, optionen=gaeb_optionen)
+
+
 def pruefe_ordner(ordner: Path, standard_datei: Path = None,
                   projekt_datei: Path = None, bericht_datei: Path = None,
-                  gaeb_optionen=None) -> PruefErgebnis:
+                  gaeb_optionen=None, standard_fix=None, projekt_fix=None) -> PruefErgebnis:
     standard_name = standard_datei.name if standard_datei else None
     projekt_name = projekt_datei.name if projekt_datei else None
     bericht_name = bericht_datei.name if bericht_datei else None
@@ -123,7 +137,7 @@ def pruefe_ordner(ordner: Path, standard_datei: Path = None,
             "Lösung: „Projekt-LV wählen…“ in der Werkzeugleiste oder eine zweite "
             "Excel-Datei in den Ordner legen.")
 
-    standard = parse_lv(dateien["standard"], optionen=gaeb_optionen)
+    standard = _lade_standard(dateien["standard"], gaeb_optionen, standard_fix)
     if not standard:
         raise ValueError(
             f"Standard-LV enthält keine erkennbaren Positionen: {dateien['standard'].name}\n\n"
@@ -139,7 +153,11 @@ def pruefe_ordner(ordner: Path, standard_datei: Path = None,
         [w for p in standard for w in (p.kurztext, p.langtext, p.einheit)])
 
     projekt_datei_pfad = dateien["lv"][0]
-    projekt = parse_lv(projekt_datei_pfad, optionen=gaeb_optionen)
+    projekt = _lade_projekt(projekt_datei_pfad, gaeb_optionen, projekt_fix)
+    if not projekt:
+        raise ValueError(
+            f"Projekt-LV enthält keine erkennbaren Positionen: {projekt_datei_pfad.name}\n\n"
+            "Bitte im nächsten Schritt die Spalten zuordnen.")
 
     positionen = vergleiche(standard, projekt)
     ergebnis = PruefErgebnis(
@@ -158,17 +176,35 @@ def pruefe_ordner(ordner: Path, standard_datei: Path = None,
             std_fehler = spellcheck.pruefe_text(pp.standard.text())
             pp.rechtschreib_fehler = [(w, v) for w, v in pp.rechtschreib_fehler
                                       if w not in {fw for fw, _ in std_fehler}]
-
-    if dateien["bericht"]:
-        bericht_text = plausibility.lies_bericht(dateien["bericht"])
-        global_befunde = plausibility.pruefe(bericht_text, projekt, standard)
-        ergebnis.global_befunde = global_befunde
-        for b in global_befunde:
-            if b.pos_nr:
-                for pp in positionen:
-                    if pp.pos_nr == b.pos_nr:
-                        pp.plausibilitaet.append(b)
     return ergebnis
+
+
+def plausibilitaet_pruefen(ergebnis: PruefErgebnis, ordner: Path, bericht_datei: Path = None) -> list:
+    """Schritt 2 auf Anstoß: Plausibilitätsprüfung LV ↔ technischer Bericht."""
+    if not ergebnis or not ergebnis.positionen:
+        raise ValueError("Bitte zuerst das LV laden und mit dem Standard-LV vergleichen.")
+    if bericht_datei is None:
+        dateien = finde_dateien(ordner)
+        bericht_datei = dateien.get("bericht")
+    if bericht_datei is None:
+        raise FileNotFoundError(
+            "Kein technischer Bericht gefunden (.docx, .pdf oder .txt mit „Bericht“/„Report“ im Namen).\n"
+            "Bitte den Bericht über „Bericht wählen…“ auswählen.")
+
+    projekt = [pp.projekt for pp in ergebnis.positionen if pp.projekt is not None]
+    standard = [pp.standard for pp in ergebnis.positionen if pp.standard is not None]
+    bericht_text = plausibility.lies_bericht(Path(bericht_datei))
+    befunde = plausibility.pruefe(bericht_text, projekt, standard)
+    ergebnis.bericht_datei = str(bericht_datei)
+    ergebnis.global_befunde = befunde
+    for pp in ergebnis.positionen:
+        pp.plausibilitaet = []
+    for b in befunde:
+        if b.pos_nr:
+            for pp in ergebnis.positionen:
+                if pp.pos_nr == b.pos_nr:
+                    pp.plausibilitaet.append(b)
+    return befunde
 
 
 def auto_korrektur(ergebnis: PruefErgebnis) -> int:
