@@ -5,6 +5,7 @@ Interaktives Prüfwerkzeug für Leistungsverzeichnisse: vergleicht das Standard-
 ## Funktionen
 
 - **LV-Vergleich:** Standard-LV ↔ Projekt-LV pro Position (Text, Menge, Einheit, Preis). Kennzeichnung als *OK / Abweichung / Fehlt / Zusätzlich*.
+- **Formate:** Excel (.xlsx/.xlsm), **PDF** (LVs und Berichte) und **GAEB-XML** (.x31/.x11/.x81/.x82/.gaeb). Bearbeitete LVs werden immer als Excel gespeichert.
 - **Rechtschreibkorrektur (deutsch):** automatische Korrektur eindeutiger Fehler; Fachbegriffe aus dem Standard-LV gelten als korrekt und werden als Vorschläge genutzt.
 - **Plausibilitätsprüfung:** Abgleich des technischen Berichts (.docx oder .txt) mit den LVs – Fachbegriffe ohne LV-Bezug, LV-Positionen ohne Berichts-Bezug, im Bericht genannte Zahlen ohne LV-Bezug.
 - **Interaktive Bearbeitung:** Doppelklick auf eine Position → Text/Menge/Einheit/Preis bearbeiten, Rechtschreibung korrigieren, Standard wiederherstellen oder Position **löschen**.
@@ -32,11 +33,13 @@ Pro Projekt ein Ordner mit:
 
 ```
 MeinProjekt/
-├── Standard-LV.xlsx          (oder eine Datei mit „Standard" im Namen,
+├── Standard-LV.xlsx          (Excel, PDF oder GAEB .x31 – oder eine Datei mit „Standard" im Namen,
 │                               oder Unterordner „Standard-LV/")
-├── Projekt-LV.xlsx            (das zu prüfende LV)
-└── Technischer Bericht.docx   (optional; auch .txt, Name enthält „Bericht"/„Report")
+├── Projekt-LV.xlsx            (das zu prüfende LV; Excel, PDF oder GAEB)
+└── Technischer Bericht.pdf   (optional; auch .docx/.txt, Name enthält „Bericht"/„Report")
 ```
+
+Falls Dateien nicht automatisch erkannt werden: Buttons **„Standard-LV wählen…“**, **„Projekt-LV wählen…“**, **„Bericht wählen…“** – die Auswahl wird pro Ordner gespeichert.
 
 ## Bedienung
 

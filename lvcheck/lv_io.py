@@ -142,35 +142,97 @@ def _heuristic_mapping(ws, max_scan=200):
     return mapping, pos_col
 
 
-def _parse_sheet(ws, datei):
-    header = {}
-    mapping = {}
-    header_row = None
-    for row in ws.iter_rows(min_row=1, max_row=min(60, ws.max_row)):
-        header = {c.column: (str(c.value).strip() if c.value is not None else None) for c in row}
-        mapping = _detect_columns(header)
-        if mapping:
-            header_row = row[0].row
+def _detect_columns_row(zeile: list) -> dict:
+    return _detect_columns({i + 1: (str(v).strip() if v not in (None, "") else None)
+                            for i, v in enumerate(zeile)})
+
+
+def _heuristic_mapping_zeilen(zeilen: list, max_scan=300):
+    """Erkennt die Spalten über den Inhalt, wenn keine Kopfzeile gefunden wird."""
+    n_cols = max((len(z) for z in zeilen[:max_scan]), default=0)
+    if n_cols == 0:
+        return None, 0
+    stats = {c: {"pos": 0, "text": 0.0, "zahl": 0, "einheit": 0, "n": 0} for c in range(1, n_cols + 1)}
+    for zeile in zeilen[:max_scan]:
+        for c in range(1, n_cols + 1):
+            s = str(zeile[c - 1]).strip() if len(zeile) >= c else ""
+            if not s:
+                continue
+            st = stats[c]
+            st["n"] += 1
+            if _ist_pos_nr(s):
+                st["pos"] += 1
+            elif _ist_einheit(s):
+                st["einheit"] += 1
+            elif _ist_zahl(s):
+                st["zahl"] += 1
+            else:
+                st["text"] += len(s)
+    return _mapping_aus_stats(stats), 0
+
+
+def _mapping_aus_stats(stats: dict, pos_col=None):
+    pos_kand = [c for c, st in stats.items() if st["pos"] >= max(2, st["n"] * 0.5)]
+    if not pos_kand:
+        return None
+    pos_col = pos_col or min(pos_kand)
+    rechts = [c for c in stats if c > pos_col]
+    mapping = {"pos": pos_col}
+    einheit_col = None
+    for c in rechts:
+        if stats[c]["einheit"] >= max(2, stats[c]["n"] * 0.3):
+            einheit_col = c
             break
-    if header_row is None:
-        mapping, pos_col = _heuristic_mapping(ws)
-        if mapping is None:
+    if einheit_col:
+        mapping["einheit"] = einheit_col
+    if einheit_col and einheit_col - 1 > pos_col:
+        links = stats[einheit_col - 1]
+        if (links["zahl"] + links["pos"]) >= 2 and links["text"] == 0:
+            mapping["menge"] = einheit_col - 1
+    text_kandidaten = [c for c in rechts
+                       if c != einheit_col and stats[c]["n"] >= 2
+                       and stats[c]["text"] > 0 and (stats[c]["zahl"] + stats[c]["pos"]) < stats[c]["n"]]
+    if text_kandidaten:
+        mapping["kurztext"] = min(text_kandidaten)
+        weitere = [c for c in text_kandidaten if c != mapping["kurztext"]]
+        if weitere:
+            mapping["langtext"] = min(weitere)
+    belegt = set(mapping.values())
+    zahl_cols = [c for c in rechts
+                 if c not in belegt and c not in text_kandidaten
+                 and (stats[c]["zahl"] + stats[c]["pos"]) >= 2 and stats[c]["text"] == 0]
+    if "menge" not in mapping and zahl_cols:
+        mapping["menge"] = min(zahl_cols)
+        belegt.add(mapping["menge"])
+        zahl_cols = [c for c in zahl_cols if c != mapping["menge"]]
+    if zahl_cols:
+        mapping["ep"] = min(zahl_cols)
+    return mapping
+
+
+def _zeilen_zu_positionen(zeilen: list, datei, sheet: str = ""):
+    """Wandelt Tabellenzeilen (Excel-Zellen oder PDF-Tabellen) in LV-Positionen um."""
+    mapping = None
+    start_index = 0
+    for i, zeile in enumerate(zeilen[:60]):
+        mapping = _detect_columns_row(zeile)
+        if mapping:
+            start_index = i + 1
+            break
+    if mapping is None:
+        mapping, _ = _heuristic_mapping_zeilen(zeilen)
+        if not mapping:
             return []
-        start_row = 1
-    else:
-        start_row = header_row + 1
 
     positionen = []
-    for row in ws.iter_rows(min_row=start_row, max_row=ws.max_row):
+    for idx, zeile in enumerate(zeilen[start_index:], start=start_index + 1):
         def val(key):
             col = mapping.get(key)
-            if col is None:
+            if col is None or len(zeile) < col:
                 return ""
-            v = row[col - 1].value if len(row) >= col else None
+            v = zeile[col - 1]
             if v is None:
                 return ""
-            if isinstance(v, float) and v == int(v):
-                v = int(v)
             return str(v).strip()
 
         pos_nr = val("pos")
@@ -190,16 +252,30 @@ def _parse_sheet(ws, datei):
             menge=val("menge"),
             einheit=val("einheit"),
             ep=val("ep"),
-            row=row[0].row,
+            row=idx,
             source_file=str(datei),
-            sheet=ws.title,
+            sheet=sheet,
             mapping=mapping,
         ))
     return positionen
 
 
+def _parse_sheet(ws, datei):
+    zeilen = []
+    for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
+        zeilen.append([(c.value if c.value is not None else "") for c in row])
+    return _zeilen_zu_positionen(zeilen, datei, sheet=ws.title)
+
+
 def parse_lv(datei: Path) -> list:
-    """Liest alle Tabellenblätter und liefert die Positionen des Blattes mit den meisten Positionen."""
+    """Liest alle Tabellenblätter (Excel) bzw. alle Tabellen (PDF)
+    und liefert die Positionen des Blattes mit den meisten Positionen."""
+    if str(datei).lower().endswith(".pdf"):
+        from .pdf_io import lies_pdf_zeilen
+        return _zeilen_zu_positionen(lies_pdf_zeilen(datei), datei, sheet="PDF")
+    from .gaeb_io import _ist_gaeb_xml, parse_gaeb
+    if _ist_gaeb_xml(datei):
+        return parse_gaeb(datei)
     wb = load_workbook(datei, data_only=True, read_only=False)
     beste = []
     for ws in wb.worksheets:
@@ -266,6 +342,19 @@ def vergleiche(standard: list, projekt: list) -> list:
 def speichere_lv(datei: Path, positionen: list, ziel: Path = None) -> Path:
     """Schreibt die bearbeitete LV: Textkorrekturen übernehmen, gelöschte Positionen entfernen."""
     ziel = ziel or datei.with_name(datei.stem + "_geprüft" + datei.suffix)
+    from .gaeb_io import GAEB_ERWEITERUNGEN
+    if str(datei).lower().endswith((".pdf", ".xml") + GAEB_ERWEITERUNGEN):
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Pos-Nr", "Kurztext", "Langtext", "Menge", "Einheit", "EP"])
+        for pos in positionen:
+            if not pos.geloescht:
+                ws.append([pos.pos_nr, pos.kurztext, pos.langtext,
+                            pos.menge, pos.einheit, pos.ep])
+        ziel = ziel.with_suffix(".xlsx")
+        wb.save(ziel)
+        return ziel
     shutil.copy2(datei, ziel)
     wb = load_workbook(ziel)
     ws = wb.active

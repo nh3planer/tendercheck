@@ -33,7 +33,7 @@ COLORS = {
 
 STANDARD_HINTS = ("standard", "standard-lv", "standardlv", "stlv", "referenz", "muster", "vorlage", "stamm")
 REPORT_HINTS = ("bericht", "report", "technisch", "gutachten")
-LV_EXTENSIONS = (".xlsx", ".xlsm")
+LV_EXTENSIONS = (".xlsx", ".xlsm", ".pdf", ".x31", ".x11", ".x81", ".x82", ".x21", ".x41", ".gaeb", ".xml")
 
 
 def default_settings_path() -> Path:

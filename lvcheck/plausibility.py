@@ -18,6 +18,9 @@ NUMMER_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
 def lies_bericht(datei) -> str:
+    if datei.suffix.lower() == ".pdf":
+        from .pdf_io import lies_pdf_text
+        return lies_pdf_text(datei)
     if datei.suffix.lower() == ".docx":
         doc = Document(str(datei))
         parts = [p.text for p in doc.paragraphs]

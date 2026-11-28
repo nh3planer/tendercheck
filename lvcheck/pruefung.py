@@ -29,11 +29,11 @@ def diagnose(ordner: Path) -> dict:
         rel = str(p.relative_to(ordner))
         info["alle_dateien"].append(rel)
         n = p.name.lower()
-        if p.suffix.lower() in LV_EXTENSIONS:
-            info["xlsx"].append(p)
-        elif p.suffix.lower() in (".docx", ".txt") and any(h in n for h in REPORT_HINTS):
+        if p.suffix.lower() in (".docx", ".txt", ".pdf") and any(h in n for h in REPORT_HINTS):
             info["berichte"].append(p)
-        elif p.suffix.lower() in (".doc", ".xls", ".pdf"):
+        elif p.suffix.lower() in LV_EXTENSIONS:
+            info["xlsx"].append(p)
+        elif p.suffix.lower() in (".doc", ".xls"):
             info["andere"].append(p)
     return info
 
@@ -67,6 +67,10 @@ def finde_dateien(ordner: Path, standard_name: str = None,
             dateien["standard"] = unterordner[0]
 
     rest = [p for p in xlsx if p != dateien["standard"]]
+    if not projekt_name:
+        bericht_namen = {p.name for p in berichte}
+        if len(rest) > 1:
+            rest = [p for p in rest if p.name not in bericht_namen]
     if projekt_name:
         treffer = [p for p in rest if p.name == projekt_name]
         if treffer:
@@ -91,7 +95,7 @@ def fehlertext_standard(ordner: Path) -> str:
             extra = ("\n\nHinweis: Diese Dateien könnten Excel/Word enthalten, "
                      "sind aber im falschen Format:\n  · " + "\n  · ".join(
                          f"{p.name} ({p.suffix})" for p in info["andere"]) +
-                     "\nBitte in Excel als .xlsx bzw. in Word als .docx speichern.")
+                     "\nBitte in Excel als .xlsx speichern – oder als PDF verwenden (wird jetzt unterstützt).")
         return ("Keine Excel-Datei (.xlsx) im Projektordner gefunden.\n"
                 "Ordnerinhalt:\n  · " + ("\n  · ".join(info["alle_dateien"][:20]) or "(leer)") + extra)
     namen = "\n".join(f"  · {p.relative_to(ordner)}" for p in info["xlsx"])
@@ -113,16 +117,22 @@ def pruefe_ordner(ordner: Path, standard_datei: Path = None,
         raise FileNotFoundError(fehlertext_standard(ordner))
     if not dateien["lv"]:
         raise FileNotFoundError(
-            "Kein Projekt-LV (.xlsx) gefunden. Der Ordner muss zusätzlich zum "
+            "Kein Projekt-LV gefunden (.xlsx oder PDF). Der Ordner muss zusätzlich zum "
             "Standard-LV noch das zu prüfende LV enthalten.\n\n"
             "Lösung: „Projekt-LV wählen…“ in der Werkzeugleiste oder eine zweite "
             "Excel-Datei in den Ordner legen.")
 
     standard = parse_lv(dateien["standard"])
     if not standard:
-        raise ValueError(f"Standard-LV enthält keine erkennbaren Positionen: {dateien['standard'].name}\n\n"
-                         "Erwartet wird eine Kopfzeile mit Spalten wie „Pos-Nr“, „Kurztext“/„Bezeichnung“, "
-                         "„Menge“, „Einheit“.")
+        raise ValueError(
+            f"Standard-LV enthält keine erkennbaren Positionen: {dateien['standard'].name}\n\n"
+            "Mögliche Ursachen:\n"
+            "  · Das LV steht nicht auf dem ersten Tabellenblatt\n"
+            "  · Ungewöhnliche oder fehlende Spaltentitel\n"
+            "  · Die Positionsspalte enthält keine Nummern wie 1.1, 01.001 o. Ä.\n\n"
+            "Lösungen:\n"
+            "  · LV zusätzlich als PDF verwenden (Button „Standard-LV wählen…“)\n"
+            "  · Oder ein Screenshot der Tabellen-Kopfzeile an den Support")
 
     spellcheck.set_whitelist(
         [w for p in standard for w in (p.kurztext, p.langtext, p.einheit)])

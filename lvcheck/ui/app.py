@@ -247,17 +247,20 @@ class App(tk.Tk):
             self.status_var.set(f"Ordner: {self.ordner}")
             self._pruefen()
 
+    LV_FILTER = [("LV-Dateien (Excel/PDF/GAEB)", "*.xlsx *.xlsm *.pdf *.x31 *.x11 *.x81 *.x82 *.gaeb *.xml"),
+                 ("Excel", "*.xlsx *.xlsm"), ("PDF", "*.pdf"), ("GAEB", "*.x31 *.x11 *.x81 *.x82 *.gaeb"),
+                 ("Alle Dateien", "*.*")]
+    BERICHT_FILTER = [("Berichte (Word/PDF/Text)", "*.docx *.pdf *.txt"),
+                       ("Word", "*.docx"), ("PDF", "*.pdf"), ("Alle Dateien", "*.*")]
+
     def _waehle_standard(self):
-        self._waehle_datei("standard", "Standard-LV-Datei auswählen",
-                           [("Excel", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+        self._waehle_datei("standard", "Standard-LV-Datei auswählen (Excel oder PDF)", self.LV_FILTER)
 
     def _waehle_projekt(self):
-        self._waehle_datei("projekt", "Projekt-LV-Datei auswählen",
-                           [("Excel", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+        self._waehle_datei("projekt", "Projekt-LV-Datei auswählen (Excel oder PDF)", self.LV_FILTER)
 
     def _waehle_bericht(self):
-        self._waehle_datei("bericht", "Technischen Bericht auswählen",
-                           [("Word/Text", "*.docx *.txt"), ("Alle Dateien", "*.*")])
+        self._waehle_datei("bericht", "Technischen Bericht auswählen (Word, PDF oder Text)", self.BERICHT_FILTER)
 
     def _waehle_datei(self, was, titel, dateitypen):
         if not self.ordner:
